@@ -1,0 +1,5 @@
+# council's own state, if you try it inside this repo
+.council
+.council.local
+.council-state/
+__pycache__/
