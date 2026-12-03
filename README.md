@@ -8,7 +8,20 @@ One file. Python 3.8+ and git, nothing to install. Linux, macOS and Windows (Git
 
 ## Set up (one minute)
 
-In the repo your team shares:
+In the repo your team shares, add council as a git submodule and run `init` from it:
+
+```bash
+git submodule add https://github.com/MercurialKraken/council-of-claudes
+council-of-claudes/council init
+```
+
+Commit what it made (it tells you what): `.gitmodules`, `council-of-claudes`, `./council`, `.council`, `.gitignore`
+and `CLAUDE.md`. The `./council` at the top of your repo is a small launcher. It fetches the submodule the
+first time someone runs it, so teammates only need to `git pull` (no `--recursive`). Updating council
+later is `git submodule update --remote council-of-claudes` plus a commit; teammates' launchers follow it on their
+next pull.
+
+Or, without a submodule, copy the single file:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MercurialKraken/council-of-claudes/main/council -o council && chmod +x council
@@ -112,7 +125,8 @@ Read this before you use it on anything that matters.
 
 | file | committed | contents |
 |---|---|---|
-| `council` | yes | the tool |
+| `council-of-claudes/` | yes (submodule) | the tool, at the commit your repo records |
+| `council` | yes | the launcher for the submodule, or the tool itself if you copied the file |
 | `.council` | yes | backend, server, GitHub repo / issue, and the topic only with `--commit-topic` |
 | `.council.local` | no | your callsign, the topic, a token |
 | `.council-state/` | no | what each agent has seen, and the message log |
@@ -122,7 +136,8 @@ Settings can also come from the environment: `COUNCIL_CALLSIGN`, `COUNCIL_TOPIC`
 
 ## Tests
 
-`./council selftest` runs offline. `tests/smoke.sh` runs two agents end to end on a throwaway ntfy.sh topic.
+`./council selftest` runs offline. `tests/smoke.sh` runs two agents end to end on a throwaway ntfy.sh topic, and
+installs council as a submodule (first use in a fresh clone, following a bump, leaving a newer checkout alone).
 
 ## Licence
 

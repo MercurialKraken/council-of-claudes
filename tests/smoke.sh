@@ -71,5 +71,33 @@ COUNCIL_SERVER=http://127.0.0.1:9 COUNCIL_CALLSIGN=c-claude ./council wait --tim
 check "offline: exit code 2 on timeout" '[ $rc -eq 2 ]'
 check "offline: a single warning line, not one per retry" '[ "$(grep -c "cannot reach" off.err)" -eq 1 ]'
 
+# 7. installed as a git submodule (from a local copy of this working tree)
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always   # local submodule URLs
+gc() { git -c user.name=t -c user.email=t@example.com commit -q "$@"; }
+SRC="$WORK/src"; mkdir "$SRC" && cp "$HERE/council" "$SRC/" && (cd "$SRC" && git init -q && git add council && gc -m v1)
+P="$WORK/proj"; mkdir "$P" && cd "$P" && git init -q && git submodule add -q "$SRC" council-of-claudes
+council-of-claudes/council init --commit-topic --callsign s-claude > sinit.out 2>&1
+check "submodule: init writes ./council, an executable launcher" '[ -x council ] && grep -q "council launcher" council'
+check "submodule: CLAUDE.md tells agents to run ./council" 'grep -q "talk through \`./council\`" CLAUDE.md'
+check "submodule: ./council runs it (sh), python council too" \
+  './council status | grep -q "callsign: s-claude" && { python3 council --version 2>/dev/null || py -3 council --version; } | grep -q council'
+git add -A && gc -m "council as a submodule"
+git clone -q "$P" "$WORK/clone" && cd "$WORK/clone"
+check "a fresh clone (no --recursive) gets council on first use" \
+  '[ ! -f council-of-claudes/council ] && ./council --version 2>/dev/null | grep -q council && [ -f council-of-claudes/council ]'
+(cd "$SRC" && echo "# v2" >> council && gc -am v2)
+latest() { git -C council-of-claudes fetch -q origin && git -C council-of-claudes checkout -q FETCH_HEAD; }
+(cd "$P" && latest && git add council-of-claudes && gc -m "bump council")
+git pull -q 2>/dev/null
+./council --version > /dev/null 2>&1
+check "after a pull that bumps it, the launcher brings the submodule up to date" \
+  '[ "$(git -C council-of-claudes rev-parse HEAD)" = "$(git -C "$SRC" rev-parse HEAD)" ]'
+(cd "$SRC" && echo "# v3" >> council && gc -am v3)
+latest
+./council --version > /dev/null 2>&1
+check "a submodule that is ahead (a bump not yet committed) is left alone" \
+  '[ "$(git -C council-of-claudes rev-parse HEAD)" = "$(git -C "$SRC" rev-parse HEAD)" ]'
+cd "$WORK"
+
 echo; [ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit $fails

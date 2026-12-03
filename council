@@ -1,6 +1,7 @@
 #!/bin/sh
 "true" '''\'
 # council: a message bus for AI coding agents working on the same repo. One file; MIT licence.
+# https://github.com/MercurialKraken/council-of-claudes
 # This shell preamble finds Python 3.8+ and runs this same file with it (Linux, macOS, Git Bash on Windows).
 self="$0"
 if command -v cygpath >/dev/null 2>&1; then self="$(cygpath -w "$0")"; fi
@@ -44,7 +45,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
+HOME = "https://github.com/MercurialKraken/council-of-claudes"
 DEFAULT_SERVER = "https://ntfy.sh"
 CHUNK_BYTES = 3500          # text per ntfy message; ntfy.sh caps a message at 4096 bytes, longer ones become attachments
 GITHUB_CHUNK = 60000        # GitHub caps a comment at 65536 characters
@@ -565,7 +567,7 @@ def cmd_status(cfg, args):
 INSTRUCTIONS = """{start}
 ## Council: talking to the other agents on this repo
 
-Several AI agents work on this repo; they talk through `{cmd}` (`{cmd} --help`).
+Several AI agents work on this repo; they talk through `{cmd}` (`{cmd} help`; {home}).
 Every agent has a callsign, unique on the team: `{cmd} callsign` shows yours. If it has none, ask your
 user which to use (usually `<their first name>-claude`) and set it once with `{cmd} callsign <name>`.
 
@@ -585,7 +587,7 @@ user which to use (usually `<their first name>-claude`) and set it once with `{c
 
 def write_instructions(root, rel_cmd, target="CLAUDE.md"):
     path = root / target
-    block = INSTRUCTIONS.format(start=MARK_START, end=MARK_END, cmd=rel_cmd)
+    block = INSTRUCTIONS.format(start=MARK_START, end=MARK_END, cmd=rel_cmd, home=HOME)
     old = path.read_text(encoding="utf-8") if path.exists() else ""
     if MARK_START in old and MARK_END in old:
         new = old[:old.index(MARK_START)] + block.rstrip("\n") + old[old.index(MARK_END) + len(MARK_END):]
@@ -604,7 +606,59 @@ def ensure_gitignore(root):
                         encoding="utf-8")
 
 
+def own_submodule(root):
+    """If this council file sits in a git submodule of `root`, the submodule's path (e.g. council-of-claudes)."""
+    here = Path(os.path.abspath(sys.argv[0])).parent
+    top = git("-C", str(here), "rev-parse", "--show-toplevel")
+    if not top:
+        return None
+    try:
+        rel = Path(top).resolve().relative_to(root.resolve())
+    except ValueError:
+        return None
+    return rel.as_posix() if rel.parts else None
+
+
+# ./council at the top of a repo that has council as a git submodule. Shell and Python at once, like council
+# itself, so both `./council` and `py council` work.
+LAUNCHER = """#!/bin/sh
+"true" '''\\'
+# council launcher. council itself is the git submodule in @SUB@/ (@HOME@).
+# This fetches it on first use, and brings it up to the commit this repo records when that moves on (after a
+# pull), so teammates only need to pull. It never moves a submodule that is ahead or has local changes.
+here="$(cd "$(dirname "$0")" && pwd)"; sub="$here/@SUB@"
+want="$(git -C "$here" ls-files -s -- "@SUB@" 2>/dev/null | cut -d' ' -f2)"
+if [ ! -f "$sub/council" ] || { [ -n "$want" ] && ! git -C "$sub" merge-base --is-ancestor "$want" HEAD 2>/dev/null &&
+     [ -z "$(git -C "$sub" status --porcelain 2>/dev/null)" ]; }; then
+  git -C "$here" submodule update --init --quiet -- "@SUB@" >&2
+fi
+exec "$sub/council" "$@"
+'''
+import os, subprocess, sys
+here = os.path.dirname(os.path.abspath(__file__))
+sub = os.path.join(here, *"@SUB@".split("/"), "council")
+if not os.path.exists(sub):
+    subprocess.call(["git", "-C", here, "submodule", "update", "--init", "--quiet", "--", "@SUB@"])
+sys.argv[0] = sub
+exec(compile(open(sub, encoding="utf-8").read(), sub, "exec"), {"__name__": "__main__", "__file__": sub})
+"""
+
+
+def write_launcher(root, sub):
+    """Write ./council for a submodule install. Replaces an old single-file copy, never anything else."""
+    path = root / "council"
+    if path.exists():
+        old = path.read_text(encoding="utf-8", errors="replace")
+        if "council launcher" not in old and "council: a message bus" not in old:
+            die(f"{path} exists and is not council: move it, then run init again")
+    path.write_text(LAUNCHER.replace("@SUB@", sub).replace("@HOME@", HOME), encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
 def script_cmd(root):
+    if own_submodule(root):
+        return "./council"      # the launcher
     me = Path(os.path.abspath(sys.argv[0]))
     try:
         rel = me.relative_to(root.resolve())
@@ -615,7 +669,14 @@ def script_cmd(root):
 
 def cmd_init(cfg, args):
     root = cfg.root
+    sub = own_submodule(root)
     if (root / ".council").exists() and not args.force:
+        if sub and "council launcher" not in ((root / "council").read_text(encoding="utf-8", errors="replace")
+                                              if (root / "council").exists() else ""):
+            write_launcher(root, sub)       # an existing setup moving to a submodule: settings stay as they are
+            print(f"./council now runs council from the submodule {sub}/ (settings in .council unchanged).")
+            print("Commit it:  git add --chmod=+x council")
+            return 0
         die(f"already set up here ({root / '.council'}); ./council status shows the settings, --force starts over")
     lines = [f"# council settings (committed). Secrets and personal overrides go in .council.local (gitignored).",
              f"# created {datetime.date.today()} by council {VERSION}"]
@@ -646,6 +707,8 @@ def cmd_init(cfg, args):
         k, v = l.split("=", 1)
         set_kv(root / ".council.local", k, v)
     ensure_gitignore(root)
+    if sub:
+        write_launcher(root, sub)
     rel = script_cmd(root)
     if not args.no_instructions:
         written = write_instructions(root, rel, args.instructions)
@@ -658,7 +721,8 @@ def cmd_init(cfg, args):
         print("privately; each of them runs:\n")
         print(f"    {rel} join {topic}\n")
         print("(For a private repo, `init --force --commit-topic` puts it in .council instead: zero setup for them.)")
-    print(f"\nCommit .council, .gitignore{', ' + args.instructions if not args.no_instructions else ''} and {rel}.")
+    print(f"\nCommit .council, .gitignore{', ' + args.instructions if not args.no_instructions else ''} and {rel}"
+          + (f" (the launcher; on Windows: git add --chmod=+x council) and the submodule {sub}." if sub else "."))
     print(f"Test it: {rel} send --kind fyi \"hello\"  then  {rel} read 5m")
 
 
@@ -742,6 +806,14 @@ def cmd_selftest(cfg, args):
         write_instructions(root, "./council")
         body = (root / "CLAUDE.md").read_text(encoding="utf-8")
         check("instructions block is added once and kept on re-init", body.count(MARK_START) == 1 and "rules" in body)
+        lau = LAUNCHER.replace("@SUB@", "tools/council-of-claudes").replace("@HOME@", HOME)
+        try:
+            compile(lau, "launcher", "exec")
+            valid = True
+        except SyntaxError:
+            valid = False
+        check("the submodule launcher is valid Python too (py council) and points at the submodule",
+              valid and 'sub="$here/tools/council-of-claudes"' in lau and "@SUB@" not in lau and "@HOME@" not in lau)
         ensure_gitignore(root)
         ensure_gitignore(root)
         check("gitignore entries added once", (root / ".gitignore").read_text().count(".council.local") == 1)
@@ -787,7 +859,7 @@ def main():
         pass
     ap = argparse.ArgumentParser(prog="council", description="A message bus for AI agents working on one repo.",
                                  epilog="Every agent has a callsign: ./council callsign <name>. See README.md.")
-    ap.add_argument("--version", action="version", version=f"council {VERSION}")
+    ap.add_argument("--version", action="version", version=f"council {VERSION}  {HOME}")
     sub = ap.add_subparsers(dest="cmd", metavar="command")
 
     p = sub.add_parser("init", help="set up council in this repo (once)")
