@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DEFAULT_SERVER = "https://ntfy.sh"
 CHUNK_BYTES = 3500          # text per ntfy message; ntfy.sh caps a message at 4096 bytes, longer ones become attachments
 GITHUB_CHUNK = 60000        # GitHub caps a comment at 65536 characters
@@ -295,7 +295,8 @@ class Ntfy:
         return msgs, {"time": newest, "ids": sorted(seen), "pending": pending}
 
     def recent(self, since):
-        since = "all" if since == "all" else since
+        # ntfy.sh rejects day units (since=3d is HTTP 400): send a Unix time, which it always accepts
+        since = "all" if since == "all" else str(int(time.time() - duration(since)))
         return assemble([self.parse(m) for m in self.fetch(since)], {}, now=time.time() + STALE_PARTS + 1)
 
     def describe(self):

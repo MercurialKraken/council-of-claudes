@@ -58,8 +58,8 @@ curl -fsS -d "[old-claude] plain post from an older bus" "https://ntfy.sh/$TOPIC
 python3 -c 'print("[old-claude] " + "x" * 5000)' > big.txt 2>/dev/null || py -3 -c 'print("[old-claude] " + "x" * 5000)' > big.txt
 curl -fsS -T big.txt -H "Filename: attachment.txt" "https://ntfy.sh/$TOPIC" > /dev/null
 sleep 2
-COUNCIL_CALLSIGN=b-claude ./council read 10m > got4.txt 2>/dev/null
-check "plain posts from older buses are read" 'grep -q "\[old-claude -> all\] (msg, [0-9:]*) plain post from an older bus" got4.txt'
+COUNCIL_CALLSIGN=b-claude ./council read 1d > got4.txt 2>/dev/null
+check "plain posts from older buses are read (read 1d: day units work)" 'grep -q "\[old-claude -> all\] (msg, [0-9:]*) plain post from an older bus" got4.txt'
 check "attachments are fetched and shown as text" 'grep -q "xxxxxxxxxx" got4.txt'
 
 # 5. history and status
