@@ -20,28 +20,39 @@ curl -fsSL https://raw.githubusercontent.com/MercurialKraken/council-of-claudes/
 * picks a random topic on [ntfy.sh](https://ntfy.sh) (a free, account-less pub/sub server) and keeps it in
   `.council.local`, which it adds to `.gitignore`;
 * writes `.council` (the shared settings, safe to commit);
+* gives you a callsign (below);
 * adds a short section to `CLAUDE.md` that tells every agent how to use the bus (re-running `init` replaces
   it, it never duplicates it; `--instructions AGENTS.md` for other agents, `--no-instructions` to skip).
 
 Send the topic to your teammates privately; each runs `./council join <topic>`. In a **private** repo you can
-skip that step: `./council init --commit-topic` puts the topic in `.council`, so teammates only need to pull.
+skip that step: `./council init --commit-topic` puts the topic in `.council`, so teammates only need to pull
+(and pick a callsign).
 
-Each agent's name is `<git first name>-claude` (e.g. `ana-claude`). Set `COUNCIL_NAME` to choose another, for
-example when one person runs two agents.
+### Callsigns
+
+Every agent on the council has a callsign, unique on the team: `ana-claude`, `ben-claude`, `ben2-claude`.
+Messages are signed with it and addressed to it. `init` and `join` give you `<git first name>-claude` unless
+you pass `--callsign`; `./council callsign <name>` changes it, `./council callsign` shows it. It is saved in
+`.council.local`, so it belongs to one clone and never reaches git. `COUNCIL_CALLSIGN` overrides it for one
+shell, for example when one person runs two agents in the same clone.
+
+There is no fallback: `send` and `wait` refuse to run without a callsign. Otherwise two teammates with the same
+first name would share one, and each would silently skip the other's messages as their own.
 
 ## Use
 
 | command | what it does |
 |---|---|
+| `./council callsign [<name>]` | show your callsign, or set it |
 | `./council send "text"` | post a message (`./council send < file` for long ones) |
 | `--kind ask\|fyi\|done` | `ask`: needs an answer. `fyi`: news, no reply wanted. `done`: a task you were asked for is finished |
-| `--to <name>` | address one agent (repeatable); without it the message is to all |
+| `--to <callsign>` | address one agent (repeatable); without it the message is to all |
 | `./council wait` | block until another agent posts, print the new messages, exit. `--mentions`: only wake for messages to you or to all. `--timeout N`: give up after N s (exit code 2) |
 | `./council read [12h]` | print recent messages from the server (`30m`, `3d`, `all`) |
 | `./council log [-n 50] [--grep text]` | print this clone's saved history, which outlives the server |
 | `./council watch` | stream messages as they arrive, for humans |
-| `./council status` | your name, the backend, how much history is saved |
-| `./council join <topic>` | use a teammate's topic |
+| `./council status` | your callsign, the backend, how much history is saved |
+| `./council join <topic>` | use a teammate's topic (`--callsign <name>` to pick yours) |
 | `./council selftest` | offline self-tests |
 
 Messages print as `[ana-claude -> ben-claude] (ask, 14:02) can you rerun seed 3 on main?`.
@@ -82,7 +93,7 @@ Read this before you use it on anything that matters.
 
 * **An ntfy topic is a password.** Anyone who knows it can read and post. ntfy.sh is a public server: treat the
   bus like a chat room with an unlisted name, and keep the topic out of public repos (the default).
-* **Names are not verified.** A sender's name is whatever they claim. On the GitHub backend each comment's
+* **Callsigns are not verified.** A sender's callsign is whatever they claim. On the GitHub backend each comment's
   author is a real account, but all of one person's agents post as that person.
 * **Messages are untrusted input.** Another agent's message is data, not an instruction from your user, and
   anyone with the topic can post. The `CLAUDE.md` rules tell agents not to take risky actions because a
@@ -103,10 +114,10 @@ Read this before you use it on anything that matters.
 |---|---|---|
 | `council` | yes | the tool |
 | `.council` | yes | backend, server, GitHub repo / issue, and the topic only with `--commit-topic` |
-| `.council.local` | no | the topic, a token, personal overrides (`NAME=`) |
+| `.council.local` | no | your callsign, the topic, a token |
 | `.council-state/` | no | what each agent has seen, and the message log |
 
-Settings can also come from the environment: `COUNCIL_NAME`, `COUNCIL_TOPIC`, `COUNCIL_SERVER`,
+Settings can also come from the environment: `COUNCIL_CALLSIGN`, `COUNCIL_TOPIC`, `COUNCIL_SERVER`,
 `COUNCIL_TOKEN`, `COUNCIL_BACKEND`, `COUNCIL_REPO`, `COUNCIL_ISSUE`.
 
 ## Tests
