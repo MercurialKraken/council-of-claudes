@@ -45,7 +45,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 HOME = "https://github.com/MercurialKraken/council-of-claudes"
 DEFAULT_SERVER = "https://ntfy.sh"
 CHUNK_BYTES = 3500          # text per ntfy message; ntfy.sh caps a message at 4096 bytes, longer ones become attachments
@@ -100,7 +100,12 @@ def read_kv(path):
 
 
 def set_kv(path, key, value):
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    if path.exists():
+        lines = path.read_text(encoding="utf-8").splitlines()
+    elif path.name == ".council.local":
+        lines = [f"# council ({HOME}): this clone's own settings (callsign, topic, token). Never commit it."]
+    else:
+        lines = []
     lines = [l for l in lines if not re.match(rf"\s*{key}\s*=", l, re.I)] + [f"{key}={value}"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -602,7 +607,7 @@ def ensure_gitignore(root):
     old = path.read_text(encoding="utf-8") if path.exists() else ""
     want = [l for l in (".council.local", f"{STATE_DIR}/") if l not in old.splitlines()]
     if want:
-        path.write_text((old.rstrip("\n") + "\n" if old.strip() else "") + "# council\n" + "\n".join(want) + "\n",
+        path.write_text((old.rstrip("\n") + "\n" if old.strip() else "") + f"# council ({HOME})\n" + "\n".join(want) + "\n",
                         encoding="utf-8")
 
 
@@ -679,7 +684,7 @@ def cmd_init(cfg, args):
             return 0
         die(f"already set up here ({root / '.council'}); ./council status shows the settings, --force starts over")
     lines = [f"# council settings (committed). Secrets and personal overrides go in .council.local (gitignored).",
-             f"# created {datetime.date.today()} by council {VERSION}"]
+             f"# created {datetime.date.today()} by council {VERSION}, {HOME}"]
     local_lines = []
     if args.github:
         if not shutil.which("gh"):

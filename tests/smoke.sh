@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Live end-to-end test on a throwaway ntfy.sh topic: two agents in a scratch git repo.
+# council: https://github.com/MercurialKraken/council-of-claudes
 #   tests/smoke.sh            (needs network, Python 3.8+, git, curl)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
