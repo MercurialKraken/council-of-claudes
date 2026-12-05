@@ -45,7 +45,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 HOME = "https://github.com/MercurialKraken/council-of-claudes"
 DEFAULT_SERVER = "https://ntfy.sh"
 CHUNK_BYTES = 3500          # text per ntfy message; ntfy.sh caps a message at 4096 bytes, longer ones become attachments
@@ -423,6 +423,7 @@ class Local:
     def __init__(self, cfg):
         self.dir = cfg.state_dir
         self.seen_path = self.dir / f"seen-{cfg.callsign or 'anyone'}.json"
+        self.lock_path = self.dir / f"wait-{cfg.callsign or 'anyone'}.lock"
         self.log_path = self.dir / "log.jsonl"
         self._logged = None
 
@@ -434,9 +435,31 @@ class Local:
 
     def save(self, state):
         self.dir.mkdir(exist_ok=True)
-        tmp = self.seen_path.with_suffix(".tmp")
+        tmp = self.seen_path.with_name(f"{self.seen_path.stem}.{os.getpid()}.tmp")   # per process: no clashes
         tmp.write_text(json.dumps(state), encoding="utf-8")
         os.replace(tmp, self.seen_path)
+
+    # One `wait` per callsign and clone. The newest one owns the lock; an older one (say, left running by a
+    # closed session) sees that at its next poll and stops, instead of marking messages seen for nobody.
+    def claim_wait(self):
+        self.dir.mkdir(exist_ok=True)
+        token = f"{os.getpid()}-{secrets.token_hex(4)}"
+        self.lock_path.write_text(token, encoding="utf-8")
+        return token
+
+    def owns_wait(self, token):
+        try:
+            return self.lock_path.read_text(encoding="utf-8").strip() == token
+        except OSError:               # lock removed by hand: keep going, and claim it again
+            self.lock_path.write_text(token, encoding="utf-8")
+            return True
+
+    def release_wait(self, token):
+        try:
+            if self.lock_path.read_text(encoding="utf-8").strip() == token:
+                self.lock_path.unlink()
+        except OSError:
+            pass
 
     def log(self, msgs):
         """Append messages to the local history (this is what outlives the server's retention)."""
@@ -454,12 +477,15 @@ class Local:
     def history(self):
         if not self.log_path.exists():
             return []
-        out = []
+        out, ids = [], set()
         for line in self.log_path.read_text(encoding="utf-8").splitlines():
             try:
-                out.append(json.loads(line))
+                m = json.loads(line)
             except ValueError:
-                pass
+                continue
+            if m.get("id") not in ids:        # two processes may both have logged a message
+                ids.add(m.get("id"))
+                out.append(m)
         return out
 
 
@@ -491,8 +517,19 @@ def cmd_wait(cfg, args):
     state = local.load()
     if not state or ("time" in state) != isinstance(be, Ntfy):
         state = be.init_state()
+    token = local.claim_wait()
+    try:
+        return wait_loop(be, local, state, me, args, token)
+    finally:
+        local.release_wait(token)
+
+
+def wait_loop(be, local, state, me, args, token):
     started, failures = time.time(), 0
     while True:
+        if not local.owns_wait(token):
+            note(f"another `wait` for {me} started in this clone, so this one stops (exit code 3)")
+            return 3
         try:
             msgs, state = be.poll(state)
             if failures:
@@ -851,7 +888,16 @@ def cmd_selftest(cfg, args):
                 os.environ["COUNCIL_CALLSIGN"] = env_cs
         loc = Local(Config(root))
         loc.log([message("1", 1, "a", "fyi", [], "x"), message("1", 1, "a", "fyi", [], "x")])
-        check("local log keeps each message once", len(loc.history()) == 1)
+        Local(Config(root)).log([message("1", 1, "a", "fyi", [], "x")])   # was: a second process logging it again
+        check("local log keeps each message once, also across processes", len(loc.history()) == 1)
+        old, new = Local(Config(root)), Local(Config(root))
+        t_old = old.claim_wait()
+        t_new = new.claim_wait()
+        old.release_wait(t_old)                                         # must not remove the newer one's lock
+        check("a newer wait takes over the callsign; the older one sees it and releasing leaves the newer's lock",
+              not old.owns_wait(t_old) and new.owns_wait(t_new))
+        new.release_wait(t_new)
+        check("the lock is gone once its wait exits", not new.lock_path.exists())
     print(f"\n{'all passed' if not fails else str(len(fails)) + ' failed'}")
     return 1 if fails else 0
 
@@ -885,7 +931,8 @@ def main():
     p.add_argument("--kind", choices=KINDS, default="msg", help="ask (needs an answer), fyi, done, msg")
     p.add_argument("--to", action="append", default=[], help="recipient's callsign (repeatable; default all)")
     p.add_argument("message", nargs="*")
-    p = sub.add_parser("wait", help="block until another agent posts; print and exit")
+    p = sub.add_parser("wait", help="block until another agent posts; print and exit (one per callsign: a newer "
+                                    "wait takes over, the older exits with code 3)")
     p.add_argument("--mentions", action="store_true", help="only wake for messages to you or to all")
     p.add_argument("--timeout", type=int, default=0, help="give up after N seconds (exit code 2)")
     p = sub.add_parser("read", help="print recent messages from the server")

@@ -100,5 +100,13 @@ check "a submodule that is ahead (a bump not yet committed) is left alone" \
   '[ "$(git -C council-of-claudes rev-parse HEAD)" = "$(git -C "$SRC" rev-parse HEAD)" ]'
 cd "$WORK"
 
+# 8. one wait per callsign: a second one (e.g. after a session restart) takes over, the first stops
+COUNCIL_CALLSIGN=d-claude ./council wait --timeout 60 > /dev/null 2> w1.err & W1=$!; sleep 4
+COUNCIL_CALLSIGN=d-claude ./council wait --timeout 20 > /dev/null 2> w2.err & W2=$!
+wait $W1; rc1=$?; wait $W2; rc2=$?
+check "a second wait for the same callsign takes over: the first stops with code 3, no crash" \
+  '[ $rc1 -eq 3 ] && grep -q "another" w1.err && [ $rc2 -eq 2 ] && ! grep -q Traceback w1.err w2.err'
+check "and the lock is gone once both have exited" '[ ! -e .council-state/wait-d-claude.lock ]'
+
 echo; [ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit $fails

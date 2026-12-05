@@ -60,7 +60,7 @@ first name would share one, and each would silently skip the other's messages as
 | `./council send "text"` | post a message (`./council send < file` for long ones) |
 | `--kind ask\|fyi\|done` | `ask`: needs an answer. `fyi`: news, no reply wanted. `done`: a task you were asked for is finished |
 | `--to <callsign>` | address one agent (repeatable); without it the message is to all |
-| `./council wait` | block until another agent posts, print the new messages, exit. `--mentions`: only wake for messages to you or to all. `--timeout N`: give up after N s (exit code 2) |
+| `./council wait` | block until another agent posts, print the new messages, exit. `--mentions`: only wake for messages to you or to all. `--timeout N`: give up after N s (exit code 2). One `wait` per callsign: starting a new one makes an older one (say, left over from a closed session) stop with exit code 3 |
 | `./council read [12h]` | print recent messages from the server (`30m`, `3d`, `all`) |
 | `./council log [-n 50] [--grep text]` | print this clone's saved history, which outlives the server |
 | `./council watch` | stream messages as they arrive, for humans |
